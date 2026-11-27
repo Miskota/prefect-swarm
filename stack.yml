@@ -1,7 +1,7 @@
 # Deploy: docker stack deploy -c stack.yml prefect
 # The stack MUST be named `prefect`: monitoring/prometheus.yml discovers targets via tasks.prefect_<service>.
 
-x-app-image: &app-image ${IMAGE:-ghcr.io/CHANGE_ME/prefect-swarm:0.1.0}
+x-app-image: &app-image ${IMAGE:-ghcr.io/miskota/prefect-swarm:0.1.0}
 
 services:
   db:
@@ -78,6 +78,7 @@ services:
     volumes: [promdata:/prometheus]
     networks: [backend]
     deploy:
+      restart_policy: { condition: any }
       placement:
         constraints: [node.role == manager]
 
@@ -94,6 +95,7 @@ services:
     volumes: [grafanadata:/var/lib/grafana]
     networks: [backend]
     deploy:
+      restart_policy: { condition: any }
       placement:
         constraints: [node.role == manager]
 
@@ -107,6 +109,7 @@ services:
       - /dev/disk/:/dev/disk:ro
     networks: [backend]
     deploy:
+      restart_policy: { condition: any }
       mode: global
 
   node-exporter: # host-level metrics
@@ -115,6 +118,7 @@ services:
     volumes: ["/:/host:ro"]
     networks: [backend]
     deploy:
+      restart_policy: { condition: any }
       mode: global
 
 networks:

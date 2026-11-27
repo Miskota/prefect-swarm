@@ -1,4 +1,4 @@
-IMAGE ?= ghcr.io/CHANGE_ME/prefect-swarm:0.1.0
+IMAGE ?= ghcr.io/miskota/prefect-swarm:0.1.0
 ADDR  ?= $(shell ip -4 route get 1.1.1.1 | awk '{print $$7; exit}')
 SHELL := bash
 
