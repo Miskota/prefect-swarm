@@ -36,8 +36,12 @@ Each run pretends to run `SELECT * FROM <table>` against a table that doesn't ex
 There are three deployments: `etl/orders`, `etl/customers`, and `etl/inventory` (runs every 10 min).
 
 ## Prerequisites
-- Docker Engine 24 or newer in Swarm mode. The full stack was tested on Docker Desktop 28.4 (WSL2, single node), including cAdvisor.
+- Docker Engine 24 or newer in Swarm mode. The full stack was tested on Docker Desktop 28.4 (WSL2, single node), including cAdvisor, and on Docker Engine 29.1 (Ubuntu 26.04, single node).
 - A GitHub account for GHCR, and a Cloudflare account with the `miskota.net` zone.
+
+## Quick path: `make`
+`make build push swarm secrets deploy IMAGE=ghcr.io/<you>/prefect-swarm:0.1.0`, then `make ps`. `make down` removes the stack and keeps the volumes and secrets.
+The sections below are the same steps by hand.
 
 ## Build and push
 ```sh
@@ -49,12 +53,22 @@ Make the GHCR package public, or run `docker login` on every node.
 
 ## Secrets (never committed)
 ```sh
-docker swarm init
+docker swarm init --advertise-addr <host IPv4> --data-path-port 7789
 openssl rand -hex 16 | docker secret create pg_password -     # hex only: it is embedded in a DB URL
 printf 'admin:%s' "$(read -rsp 'Prefect UI password: ' p; echo "$p")" | docker secret create prefect_auth -
 openssl rand -hex 16 | docker secret create grafana_admin_password -
 printf '%s' '<tunnel token>' | docker secret create cf_tunnel_token -
 ```
+`--advertise-addr` is needed when the host has several IPv6 addresses. `--data-path-port 7789` avoids a clash with any other VXLAN user on port 4789, such as Calico from a local Kubernetes. Without it, tasks on the overlay are rejected with `error creating vxlan interface: file exists`.
+
+To view a secret, read it inside a container: `docker exec <ctr> cat /run/secrets/<name>`. `docker secret inspect` never shows the value. Secrets are immutable, so to change one, create a new version and swap it in:
+```sh
+printf 'admin:%s' '<new password>' | docker secret create prefect_auth_v2 -
+docker service update --secret-rm prefect_auth --secret-add source=prefect_auth_v2,target=prefect_auth prefect_prefect-server
+docker service update --secret-rm prefect_auth --secret-add source=prefect_auth_v2,target=prefect_auth prefect_prefect-worker
+```
+`pg_password` is different: Postgres only reads it when it first initialises `pgdata`. To change it, also run `ALTER USER prefect PASSWORD '<new>'` in the DB.
+
 Prefect has no `*_FILE` settings, so `app/entrypoint.sh` reads `/run/secrets/*` and exports the env vars Prefect expects.
 
 ## Cloudflare
@@ -81,17 +95,19 @@ W=$(docker ps -q -f name=prefect_prefect-worker | head -1)
 alias pf="docker exec $W sh /opt/entrypoint.sh prefect"
 ```
 
-| Test | Command | Expected |
-|---|---|---|
-| Functional | UI → Deployments → `etl/orders` → *Run* (custom params) | Run goes Completed. A table appears under Artifacts → `sales-orders`. |
-| Auth | `curl -i http://localhost:4200/api/admin/version` | `401` (UI asks for login) |
-| Scaling | `docker service scale prefect_prefect-worker=3`, then `for i in $(seq 6); do pf deployment run etl/orders; done` | 3 workers under Work Pools → `etl`. Runs spread across `worker-<id>` (shown in the run logs). |
-| Self-healing | `docker kill $(docker ps -q -f name=prefect_prefect-worker \| head -1)` then `docker service ps prefect_prefect-worker` | A new task replaces the killed one |
-| Persistence | `docker service update --force prefect_db` | Old flow runs and artifacts are still in the UI |
-| External | Open `https://prefect.miskota.net` on mobile data | Access login → Prefect login → UI |
-| Monitoring | Grafana → import dashboards `14282` (cAdvisor) and `1860` (node exporter) | One series per worker container |
+| Test | Command | Expected | Result (2026-11-27) |
+|---|---|---|---|
+| Functional | UI → Deployments → `etl/orders` → *Run* (custom params) | Run goes Completed. A table appears under Artifacts → `sales-orders`. | Pass. Run Completed, `sales-orders` artifact created. |
+| Auth | `curl -i http://127.0.0.1:4200/api/admin/version` | `401` (UI asks for login) | Pass. `401` without creds, `200` with them, `/api/health` `200`. |
+| Scaling | `docker service scale prefect_prefect-worker=3`, then `for i in $(seq 6); do pf deployment run etl/orders; done` | 3 workers under Work Pools → `etl`. Runs spread across `worker-<id>` (shown in the run logs). | Pass. 7 runs spread 3 / 3 / 1 over the 3 workers. |
+| Self-healing | `docker kill $(docker ps -q -f name=prefect_prefect-worker \| head -1)` then `docker service ps prefect_prefect-worker` | A new task replaces the killed one | Pass. A replacement task was healthy within seconds. |
+| Persistence | `docker service update --force prefect_db` | Old flow runs and artifacts are still in the UI | Pass. 7 completed runs and 7 artifacts still there. |
+| External | Open `https://prefect.miskota.net` on mobile data | Access login → Prefect login → UI | Not run: needs the real tunnel token. |
+| Monitoring | Grafana → import dashboards `14282` (cAdvisor) and `1860` (node exporter) | One series per worker container | Pass. cadvisor and node targets `up`, one series per worker container. Dashboards not imported. |
 
 ## Known limitations
+- Use `127.0.0.1`, not `localhost`, for the published port. `localhost` resolves to `::1`, and the Swarm ingress is IPv4 only, so the request hangs.
+- `pg_password` is fixed when `pgdata` is first created. If you re-create the secret with a new value but keep the volume, the server fails with `InvalidPasswordError`.
 - On the first deploy, `prefect-server` and the workers fail once or twice while Postgres starts up. Swarm restarts them, and they come up healthy within about a minute.
 - Single node: Swarm restarts failed containers, but there's no node-level failover. `db` and `prometheus` are pinned to the manager because their volumes are local.
 - `prefect-server` runs as a single replica. Running it HA needs Redis messaging and separate background services.
