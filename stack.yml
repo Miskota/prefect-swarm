@@ -29,6 +29,7 @@ services:
     environment:
       PREFECT_UI_API_URL: /api # relative, so the UI works behind the tunnel hostname
       PREFECT_SERVER_ANALYTICS_ENABLED: "false"
+      PREFECT_SERVER_UI_V2_ENABLED: "false" # the V2 UI (3.9) errors out before its login form under basic auth
     secrets: [prefect_auth, pg_password]
     ports: ["4200:4200"] # the only published port (local entry point / TryCloudflare fallback)
     networks: [backend]

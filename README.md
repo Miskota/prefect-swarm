@@ -106,6 +106,8 @@ alias pf="docker exec $W sh /opt/entrypoint.sh prefect"
 | Monitoring | Grafana → import dashboards `14282` (cAdvisor) and `1860` (node exporter) | One series per worker container | Pass. cadvisor and node targets `up`, one series per worker container. Dashboards not imported. |
 
 ## Known limitations
+- The Prefect login form has a single field: enter `admin:<password>` as one string, exactly as stored in the `prefect_auth` secret.
+- The server serves the classic (V1) UI. In Prefect 3.9 the V2 UI calls an authenticated endpoint before showing its login form, so it only shows "Something went wrong". Prefect 3.10 removes V1, so recheck V2 login before bumping the version.
 - Use `127.0.0.1`, not `localhost`, for the published port. `localhost` resolves to `::1`, and the Swarm ingress is IPv4 only, so the request hangs.
 - `pg_password` is fixed when `pgdata` is first created. If you re-create the secret with a new value but keep the volume, the server fails with `InvalidPasswordError`.
 - On the first deploy, `prefect-server` and the workers fail once or twice while Postgres starts up. Swarm restarts them, and they come up healthy within about a minute.

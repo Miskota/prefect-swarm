@@ -18,6 +18,7 @@ The README is the graded deliverable (it must cover the architecture, build/depl
 - **`pg_password` must be URL-safe (hex)**, because entrypoint.sh embeds it in the DB URL.
 - **Swarm configs are immutable.** After editing a file in `monitoring/`, rename its config in `stack.yml` (e.g. `_v2`).
 - **The Prefect version is pinned in two places:** `app/Dockerfile` and `app/flows/prefect.yaml`. Bump them together.
+- **Keep `PREFECT_SERVER_UI_V2_ENABLED=false`.** The 3.9 V2 UI hits a 401 before its login form and only shows "Something went wrong". V1 is removed in 3.10.
 - **`/api/health` is unauthenticated** by design, which is what the healthchecks rely on.
 
 ## Testing
