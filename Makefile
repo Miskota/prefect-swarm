@@ -2,7 +2,7 @@ IMAGE ?= ghcr.io/miskota/prefect-swarm:0.1.0
 ADDR  ?= $(shell ip -4 route get 1.1.1.1 | awk '{print $$7; exit}')
 SHELL := bash
 
-.PHONY: build push swarm secrets deploy ps scale down
+.PHONY: build push swarm secrets deploy up ps scale down
 
 build:
 	docker build -t $(IMAGE) app
@@ -31,6 +31,12 @@ secrets: .env
 
 deploy:
 	IMAGE=$(IMAGE) docker stack deploy -c stack.yml prefect
+
+# From any state: init Swarm and create the secrets only if they're missing, then deploy.
+up:
+	@docker info -f '{{.Swarm.LocalNodeState}}' | grep -qx active || $(MAKE) swarm
+	@docker secret inspect pg_password >/dev/null 2>&1 || $(MAKE) secrets
+	$(MAKE) deploy
 
 ps:
 	docker stack services prefect

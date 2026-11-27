@@ -40,6 +40,8 @@ There are three deployments: `etl/orders`, `etl/customers`, and `etl/inventory` 
 - A GitHub account for GHCR, and a Cloudflare account with the `miskota.net` zone.
 
 ## Quick path: `make`
+`make up` brings the stack up from any state: it initialises Swarm and creates the secrets from `.env` only if they're missing, then deploys. Use it after a reboot or on a fresh machine.
+
 `make build push swarm secrets deploy` (the image defaults to `ghcr.io/miskota/prefect-swarm:0.1.0`; pass `IMAGE=...` to use your own), then `make ps`. Scale workers with `make scale N=3`. `make down` removes the stack and keeps the volumes and secrets.
 The sections below are the same steps by hand.
 
