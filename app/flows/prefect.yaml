@@ -1,0 +1,25 @@
+# Registered by every worker on startup (`prefect deploy --all`). Code is baked into the image.
+name: prefect-swarm
+prefect-version: 3.9.5
+
+pull:
+  - prefect.deployments.steps.set_working_directory:
+      directory: /opt/flows
+
+deployments:
+  - name: orders
+    entrypoint: etl.py:etl
+    work_pool: { name: etl }
+    parameters: { table: sales.orders, rows: 1000 }
+
+  - name: customers
+    entrypoint: etl.py:etl
+    work_pool: { name: etl }
+    parameters: { table: crm.customers, rows: 300, sleep_seconds: 3 }
+
+  - name: inventory
+    entrypoint: etl.py:etl
+    work_pool: { name: etl }
+    parameters: { table: wh.inventory, rows: 2000, sleep_seconds: 8, fail_rate: 0.3 }
+    schedules:
+      - interval: 600

@@ -1,0 +1,14 @@
+global:
+  scrape_interval: 15s
+
+# tasks.<stack>_<service> resolves to every task of a global service.
+# Worker replicas show up per container in cAdvisor (container_label_com_docker_swarm_service_name).
+scrape_configs:
+  - job_name: cadvisor
+    dns_sd_configs: [{ names: [tasks.prefect_cadvisor], type: A, port: 8080 }]
+
+  - job_name: node
+    dns_sd_configs: [{ names: [tasks.prefect_node-exporter], type: A, port: 9100 }]
+
+  - job_name: prometheus
+    static_configs: [{ targets: [localhost:9090] }]

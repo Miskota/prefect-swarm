@@ -1,0 +1,100 @@
+# Prefect on Docker Swarm
+
+A Prefect 3 orchestration server with horizontally scalable workers on Docker Swarm, running dummy ETL pipelines.
+It's published at `https://prefect.miskota.net` through a Cloudflare Tunnel, with Cloudflare Access and Prefect basic auth in front.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  user((Browser)) -->|HTTPS| cf[Cloudflare edge + Access]
+  cf -->|tunnel| cloudflared
+  subgraph swarm[Swarm stack 'prefect' · overlay network 'backend']
+    cloudflared --> server[prefect-server<br/>UI + API ×1]
+    cloudflared --> grafana
+    server --> db[(postgres<br/>volume pgdata)]
+    worker[prefect-worker ×N<br/>own image, ETL flows] -->|poll work pool 'etl'| server
+    prometheus --> cadvisor[cadvisor · global]
+    prometheus --> node[node-exporter · global]
+    grafana --> prometheus
+  end
+```
+
+| Service | Image | Role |
+|---|---|---|
+| `prefect-server` | own (`app/`) | Web UI + REST API, scheduler. 1 replica. |
+| `prefect-worker` | own (`app/`) | Stateless. Polls the `etl` process work pool and runs flows. Scalable. |
+| `db` | `postgres:17.12-alpine` | Prefect metadata (flow runs, artifacts, logs) on a persistent volume. |
+| `cloudflared` | `cloudflare/cloudflared` | Outbound tunnel to `*.miskota.net`. |
+| `prometheus`, `grafana`, `cadvisor`, `node-exporter` | official | Monitoring: per-container (cAdvisor) and per-host (node-exporter) usage. |
+
+Services reach each other by service name (`db`, `prefect-server`, `prometheus`, …). The only published port is `4200`.
+
+### The ETL (`app/flows/etl.py`)
+Each run pretends to run `SELECT * FROM <table>` against a table that doesn't exist and generates the rows instead. It then aggregates them per day and segment, writes a CSV, and publishes the result as a **table artifact** you can read in the UI.
+`sleep_seconds` makes runs slow enough to watch them spread across workers. `fail_rate` triggers task retries.
+There are three deployments: `etl/orders`, `etl/customers`, and `etl/inventory` (runs every 10 min).
+
+## Prerequisites
+- Docker Engine 24 or newer in Swarm mode. The full stack was tested on Docker Desktop 28.4 (WSL2, single node), including cAdvisor.
+- A GitHub account for GHCR, and a Cloudflare account with the `miskota.net` zone.
+
+## Build and push
+```sh
+docker build -t ghcr.io/<you>/prefect-swarm:0.1.0 app
+echo <PAT> | docker login ghcr.io -u <you> --password-stdin
+docker push ghcr.io/<you>/prefect-swarm:0.1.0
+```
+Make the GHCR package public, or run `docker login` on every node.
+
+## Secrets (never committed)
+```sh
+docker swarm init
+openssl rand -hex 16 | docker secret create pg_password -     # hex only: it is embedded in a DB URL
+printf 'admin:%s' "$(read -rsp 'Prefect UI password: ' p; echo "$p")" | docker secret create prefect_auth -
+openssl rand -hex 16 | docker secret create grafana_admin_password -
+printf '%s' '<tunnel token>' | docker secret create cf_tunnel_token -
+```
+Prefect has no `*_FILE` settings, so `app/entrypoint.sh` reads `/run/secrets/*` and exports the env vars Prefect expects.
+
+## Cloudflare
+1. **Zero Trust → Networks → Tunnels → Create (cloudflared).** Copy the token into the `cf_tunnel_token` secret.
+2. **Add public hostnames:**
+   - `prefect.miskota.net` → `HTTP prefect-server:4200`
+   - `grafana.miskota.net` → `HTTP grafana:3000`
+3. **Zero Trust → Access → Applications → Self-hosted:** add both hostnames, with a policy that allows your email and the instructor's (one-time PIN login).
+
+Fallback without the domain: `cloudflared tunnel --url http://localhost:4200` (a temporary trycloudflare.com URL).
+
+## Deploy
+```sh
+IMAGE=ghcr.io/<you>/prefect-swarm:0.1.0 docker stack deploy -c stack.yml prefect   # name must be 'prefect'
+docker stack services prefect
+docker stack ps prefect
+```
+Workers register the work pool and deployments themselves on startup. Until the server is healthy they exit, and Swarm restarts them.
+
+## Tests (demo script)
+To run Prefect CLI commands inside a container, go through the entrypoint so the auth secret gets loaded:
+```sh
+W=$(docker ps -q -f name=prefect_prefect-worker | head -1)
+alias pf="docker exec $W sh /opt/entrypoint.sh prefect"
+```
+
+| Test | Command | Expected |
+|---|---|---|
+| Functional | UI → Deployments → `etl/orders` → *Run* (custom params) | Run goes Completed. A table appears under Artifacts → `sales-orders`. |
+| Auth | `curl -i http://localhost:4200/api/admin/version` | `401` (UI asks for login) |
+| Scaling | `docker service scale prefect_prefect-worker=3`, then `for i in $(seq 6); do pf deployment run etl/orders; done` | 3 workers under Work Pools → `etl`. Runs spread across `worker-<id>` (shown in the run logs). |
+| Self-healing | `docker kill $(docker ps -q -f name=prefect_prefect-worker \| head -1)` then `docker service ps prefect_prefect-worker` | A new task replaces the killed one |
+| Persistence | `docker service update --force prefect_db` | Old flow runs and artifacts are still in the UI |
+| External | Open `https://prefect.miskota.net` on mobile data | Access login → Prefect login → UI |
+| Monitoring | Grafana → import dashboards `14282` (cAdvisor) and `1860` (node exporter) | One series per worker container |
+
+## Known limitations
+- On the first deploy, `prefect-server` and the workers fail once or twice while Postgres starts up. Swarm restarts them, and they come up healthy within about a minute.
+- Single node: Swarm restarts failed containers, but there's no node-level failover. `db` and `prometheus` are pinned to the manager because their volumes are local.
+- `prefect-server` runs as a single replica. Running it HA needs Redis messaging and separate background services.
+- Killing a worker in the middle of a run leaves that run `Crashed`. Re-run it from the UI.
+- Swarm configs are immutable. After you edit a file in `monitoring/`, rename its config in `stack.yml` (e.g. `_v2`) and redeploy.
+- Exports go to `/tmp/exports` inside the worker container and are lost when it restarts. The artifact in the UI is the durable copy.
