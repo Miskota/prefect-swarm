@@ -1,5 +1,5 @@
 IMAGE ?= ghcr.io/miskota/prefect-swarm:0.1.0
-ADDR  ?= $(shell ip -4 route get 1.1.1.1 | awk '{print $$7; exit}')
+ADDR  ?= 127.0.0.1
 SHELL := bash
 
 .PHONY: build push swarm secrets deploy up ps scale down
@@ -10,7 +10,7 @@ build:
 push: build
 	docker push $(IMAGE)
 
-# IPv4 advertise address: init fails on hosts with several IPv6 addresses.
+# Loopback advertise address: survives network changes, single node only. Multi-node: make swarm ADDR=<LAN IP>.
 # Data-path port 7789: the default 4789 clashes with other VXLAN users (Calico, Flannel).
 swarm:
 	docker swarm init --advertise-addr $(ADDR) --data-path-port 7789

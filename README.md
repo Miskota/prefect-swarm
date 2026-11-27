@@ -58,13 +58,13 @@ Make the GHCR package public, or run `docker login` on every node.
 
 By hand:
 ```sh
-docker swarm init --advertise-addr <host IPv4> --data-path-port 7789
+docker swarm init --advertise-addr 127.0.0.1 --data-path-port 7789
 openssl rand -hex 16 | docker secret create pg_password -     # hex only: it is embedded in a DB URL
 printf 'admin:%s' "$(read -rsp 'Prefect UI password: ' p; echo "$p")" | docker secret create prefect_auth -
 openssl rand -hex 16 | docker secret create grafana_admin_password -
 printf '%s' '<tunnel token>' | docker secret create cf_tunnel_token -
 ```
-`--advertise-addr` is needed when the host has several IPv6 addresses. `--data-path-port 7789` avoids a clash with any other VXLAN user on port 4789, such as Calico from a local Kubernetes. Without it, tasks on the overlay are rejected with `error creating vxlan interface: file exists`.
+Advertising on `127.0.0.1` keeps the swarm working when the laptop changes networks (home, uni, offline), and it avoids the init error on hosts with several IPv6 addresses. It limits the swarm to one node: for more nodes, use the LAN IP instead (`make swarm ADDR=<LAN IP>`). The public URL doesn't depend on any of this, because the tunnel only connects outbound. `--data-path-port 7789` avoids a clash with any other VXLAN user on port 4789, such as Calico from a local Kubernetes. Without it, tasks on the overlay are rejected with `error creating vxlan interface: file exists`.
 
 To view a secret, read it inside a container: `docker exec <ctr> cat /run/secrets/<name>`. `docker secret inspect` never shows the value. Secrets are immutable. With `make`, edit `.env`, run `make down`, wait until `docker stack ps prefect` is empty, then run `docker secret rm pg_password prefect_auth grafana_admin_password cf_tunnel_token` and `make secrets deploy`. Without downtime, create a new version and swap it in:
 ```sh
@@ -117,7 +117,7 @@ alias pf="docker exec $W sh /opt/entrypoint.sh prefect"
 - Use `127.0.0.1`, not `localhost`, for the published port. `localhost` resolves to `::1`, and the Swarm ingress is IPv4 only, so the request hangs.
 - `pg_password` is fixed when `pgdata` is first created. If you re-create the secret with a new value but keep the volume, the server fails with `InvalidPasswordError`.
 - On the first deploy, `prefect-server` and the workers fail once or twice while Postgres starts up. Swarm restarts them, and they come up healthy within about a minute.
-- Single node: Swarm restarts failed containers, but there's no node-level failover. `db` and `prometheus` are pinned to the manager because their volumes are local.
+- Single node, advertised on loopback by default: Swarm restarts failed containers, but there's no node-level failover. `db` and `prometheus` are pinned to the manager because their volumes are local.
 - `prefect-server` runs as a single replica. Running it HA needs Redis messaging and separate background services.
 - Killing a worker in the middle of a run leaves that run `Crashed`. Re-run it from the UI.
 - Swarm configs are immutable. After you edit a file in `monitoring/`, rename its config in `stack.yml` (e.g. `_v2`) and redeploy.
