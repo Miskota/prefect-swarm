@@ -2,7 +2,7 @@ IMAGE ?= ghcr.io/CHANGE_ME/prefect-swarm:0.1.0
 ADDR  ?= $(shell ip -4 route get 1.1.1.1 | awk '{print $$7; exit}')
 SHELL := bash
 
-.PHONY: build push swarm secrets deploy ps down
+.PHONY: build push swarm secrets deploy ps scale down
 
 build:
 	docker build -t $(IMAGE) app
@@ -34,6 +34,10 @@ deploy:
 
 ps:
 	docker stack services prefect
+
+# make scale N=3. Resets to stack.yml's replicas on the next deploy.
+scale:
+	docker service scale prefect_prefect-worker=$(N)
 
 down:
 	docker stack rm prefect

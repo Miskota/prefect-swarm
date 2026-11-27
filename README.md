@@ -40,7 +40,7 @@ There are three deployments: `etl/orders`, `etl/customers`, and `etl/inventory` 
 - A GitHub account for GHCR, and a Cloudflare account with the `miskota.net` zone.
 
 ## Quick path: `make`
-`make build push swarm secrets deploy IMAGE=ghcr.io/<you>/prefect-swarm:0.1.0`, then `make ps`. `make down` removes the stack and keeps the volumes and secrets.
+`make build push swarm secrets deploy IMAGE=ghcr.io/<you>/prefect-swarm:0.1.0`, then `make ps`. Scale workers with `make scale N=3`. `make down` removes the stack and keeps the volumes and secrets.
 The sections below are the same steps by hand.
 
 ## Build and push
