@@ -1,13 +1,13 @@
 # Prefect on Docker Swarm
 
 A Prefect 3 orchestration server with horizontally scalable workers on Docker Swarm, running dummy ETL pipelines.
-It's published at `https://prefect.miskota.net` through a Cloudflare Tunnel, with Cloudflare Access and Prefect basic auth in front.
+It's published at `https://prefect.miskota.net` through a Cloudflare Tunnel, with Prefect basic auth in front.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  user((Browser)) -->|HTTPS| cf[Cloudflare edge + Access]
+  user((Browser)) -->|HTTPS| cf[Cloudflare edge]
   cf -->|tunnel| cloudflared
   subgraph swarm[Swarm stack 'prefect' · overlay network 'backend']
     cloudflared --> server[prefect-server<br/>UI + API ×1]
@@ -75,11 +75,11 @@ docker service update --secret-rm prefect_auth --secret-add source=prefect_auth_
 Prefect has no `*_FILE` settings, so `app/entrypoint.sh` reads `/run/secrets/*` and exports the env vars Prefect expects.
 
 ## Cloudflare
-1. **Zero Trust → Networks → Tunnels → Create (cloudflared).** Copy the token into the `cf_tunnel_token` secret.
+1. **Zero Trust → Networks → Tunnels → Create (cloudflared).** Copy the token into `CF_TUNNEL_TOKEN` in `.env` (`make secrets` turns it into the `cf_tunnel_token` secret).
 2. **Add public hostnames:**
    - `prefect.miskota.net` → `HTTP prefect-server:4200`
    - `grafana.miskota.net` → `HTTP grafana:3000`
-3. **Zero Trust → Access → Applications → Self-hosted:** add both hostnames, with a policy that allows your email and the instructor's (one-time PIN login).
+   Use these service names, not `localhost`: inside the `cloudflared` container, `localhost` is `cloudflared` itself, so the routes return 502.
 
 Fallback without the domain: `cloudflared tunnel --url http://localhost:4200` (a temporary trycloudflare.com URL).
 
@@ -105,10 +105,11 @@ alias pf="docker exec $W sh /opt/entrypoint.sh prefect"
 | Scaling | `docker service scale prefect_prefect-worker=3`, then `for i in $(seq 6); do pf deployment run etl/orders; done` | 3 workers under Work Pools → `etl`. Runs spread across `worker-<id>` (shown in the run logs). | Pass. 7 runs spread 3 / 3 / 1 over the 3 workers. |
 | Self-healing | `docker kill $(docker ps -q -f name=prefect_prefect-worker \| head -1)` then `docker service ps prefect_prefect-worker` | A new task replaces the killed one | Pass. A replacement task was healthy within seconds. |
 | Persistence | `docker service update --force prefect_db` | Old flow runs and artifacts are still in the UI | Pass. 7 completed runs and 7 artifacts still there. |
-| External | Open `https://prefect.miskota.net` on mobile data | Access login → Prefect login → UI | Not run: needs the real tunnel token. |
+| External | Open `https://prefect.miskota.net` on mobile data | Prefect login → UI | Pass. UI loads over HTTPS; API `401` without login, `200` with it. Grafana redirects to its own login. |
 | Monitoring | Grafana → import dashboards `14282` (cAdvisor) and `1860` (node exporter) | One series per worker container | Pass. cadvisor and node targets `up`, one series per worker container. Dashboards not imported. |
 
 ## Known limitations
+- No Cloudflare Access in front of the public URLs, so the Prefect and Grafana logins are the only protection. Adding an Access application (Zero Trust → Access controls → Applications) would put an email one-time-PIN login in front of both.
 - The Prefect login form has a single field: enter `admin:<password>` as one string, exactly as stored in the `prefect_auth` secret.
 - The server serves the classic (V1) UI. In Prefect 3.9 the V2 UI calls an authenticated endpoint before showing its login form, so it only shows "Something went wrong". Prefect 3.10 removes V1, so recheck V2 login before bumping the version.
 - Use `127.0.0.1`, not `localhost`, for the published port. `localhost` resolves to `::1`, and the Swarm ingress is IPv4 only, so the request hangs.
