@@ -26,7 +26,7 @@ flowchart LR
 | `prefect-worker` | own (`app/`) | Stateless. Polls the `etl` process work pool and runs flows. Scalable. |
 | `db` | `postgres:17.12-alpine` | Prefect metadata (flow runs, artifacts, logs) on a persistent volume. |
 | `cloudflared` | `cloudflare/cloudflared` | Outbound tunnel to `*.miskota.net`. |
-| `prometheus`, `grafana`, `cadvisor`, `node-exporter` | official | Monitoring: per-container (cAdvisor) and per-host (node-exporter) usage. |
+| `prometheus`, `grafana`, `cadvisor`, `node-exporter` | official | Monitoring: per-container (cAdvisor) and per-host (node-exporter) usage. Grafana comes provisioned with the data source and the *Prefect Swarm* dashboard (`monitoring/`). |
 
 Services reach each other by service name (`db`, `prefect-server`, `prometheus`, …). The only published port is `4200`.
 
@@ -106,7 +106,7 @@ alias pf="docker exec $W sh /opt/entrypoint.sh prefect"
 | Self-healing | `docker kill $(docker ps -q -f name=prefect_prefect-worker \| head -1)` then `docker service ps prefect_prefect-worker` | A new task replaces the killed one | Pass. A replacement task was healthy within seconds. |
 | Persistence | `docker service update --force prefect_db` | Old flow runs and artifacts are still in the UI | Pass. 7 completed runs and 7 artifacts still there. |
 | External | Open `https://prefect.miskota.net` on mobile data | Prefect login → UI | Pass. UI loads over HTTPS; API `401` without login, `200` with it. Grafana redirects to its own login. |
-| Monitoring | Grafana → import dashboards `14282` (cAdvisor) and `1860` (node exporter) | One series per worker container | Pass. cadvisor and node targets `up`, one series per worker container. Dashboards not imported. |
+| Monitoring | Grafana → Dashboards → *Prefect Swarm* | CPU and memory per worker container, per service and for the host | Pass. Dashboard provisioned, all 6 panels return data, one series per worker container. |
 
 ## Known limitations
 - No Cloudflare Access in front of the public URLs, so the Prefect and Grafana logins are the only protection. Adding an Access application (Zero Trust → Access controls → Applications) would put an email one-time-PIN login in front of both.

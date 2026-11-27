@@ -89,6 +89,8 @@ services:
     secrets: [grafana_admin_password]
     configs:
       - { source: grafana_datasource, target: /etc/grafana/provisioning/datasources/prometheus.yml }
+      - { source: grafana_dashboards, target: /etc/grafana/provisioning/dashboards/prefect.yml }
+      - { source: grafana_dashboard_prefect, target: /etc/grafana/dashboards/prefect-swarm.json }
     volumes: [grafanadata:/var/lib/grafana]
     networks: [backend]
     deploy:
@@ -133,3 +135,5 @@ secrets: # created out-of-band, never committed (see README)
 configs: # immutable in Swarm: after editing a file, rename the config (e.g. _v2) and redeploy
   prometheus_config: { file: ./monitoring/prometheus.yml }
   grafana_datasource: { file: ./monitoring/grafana-datasource.yml }
+  grafana_dashboards: { file: ./monitoring/grafana-dashboards.yml }
+  grafana_dashboard_prefect: { file: ./monitoring/prefect-swarm-dashboard.json }
