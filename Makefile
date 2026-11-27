@@ -15,11 +15,19 @@ push: build
 swarm:
 	docker swarm init --advertise-addr $(ADDR) --data-path-port 7789
 
-secrets:
-	openssl rand -hex 16 | docker secret create pg_password -
-	read -rsp 'Prefect UI password: ' p; echo; printf 'admin:%s' "$$p" | docker secret create prefect_auth -
-	openssl rand -hex 16 | docker secret create grafana_admin_password -
-	read -rsp 'Cloudflare tunnel token: ' t; echo; printf '%s' "$$t" | docker secret create cf_tunnel_token -
+# .env (gitignored) is the readable copy of the secrets. Created once with random values.
+.env:
+	printf 'PG_PASSWORD=%s\nPREFECT_AUTH=admin:%s\nGRAFANA_ADMIN_PASSWORD=%s\nCF_TUNNEL_TOKEN=\n' \
+	  $$(openssl rand -hex 16) $$(openssl rand -hex 12) $$(openssl rand -hex 16) > $@
+	chmod 600 $@
+	@echo "Created .env with random passwords. Set CF_TUNNEL_TOKEN in it if you use the tunnel."
+
+# Secrets in use can't be replaced: to rotate, edit .env, then `make down`, wait, `make secrets deploy`.
+secrets: .env
+	set -a; . ./.env; set +a; \
+	for s in pg_password prefect_auth grafana_admin_password cf_tunnel_token; do \
+	  v=$$(printenv $${s^^}); printf '%s' "$${v:-none}" | docker secret create $$s - || exit 1; \
+	done
 
 deploy:
 	IMAGE=$(IMAGE) docker stack deploy -c stack.yml prefect

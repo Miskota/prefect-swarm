@@ -52,6 +52,9 @@ docker push ghcr.io/<you>/prefect-swarm:0.1.0
 Make the GHCR package public, or run `docker login` on every node.
 
 ## Secrets (never committed)
+`make secrets` keeps a readable copy of the values in `.env`, which is gitignored and has mode `600`. On first run it creates `.env` with random passwords (see `.env.example`), then turns each line into a Swarm secret. The services only ever see Swarm secrets, never environment variables. Look in `.env` for the Prefect login string, or put `CF_TUNNEL_TOKEN` there before running it.
+
+By hand:
 ```sh
 docker swarm init --advertise-addr <host IPv4> --data-path-port 7789
 openssl rand -hex 16 | docker secret create pg_password -     # hex only: it is embedded in a DB URL
@@ -61,7 +64,7 @@ printf '%s' '<tunnel token>' | docker secret create cf_tunnel_token -
 ```
 `--advertise-addr` is needed when the host has several IPv6 addresses. `--data-path-port 7789` avoids a clash with any other VXLAN user on port 4789, such as Calico from a local Kubernetes. Without it, tasks on the overlay are rejected with `error creating vxlan interface: file exists`.
 
-To view a secret, read it inside a container: `docker exec <ctr> cat /run/secrets/<name>`. `docker secret inspect` never shows the value. Secrets are immutable, so to change one, create a new version and swap it in:
+To view a secret, read it inside a container: `docker exec <ctr> cat /run/secrets/<name>`. `docker secret inspect` never shows the value. Secrets are immutable. With `make`, edit `.env`, run `make down`, wait until `docker stack ps prefect` is empty, then run `docker secret rm pg_password prefect_auth grafana_admin_password cf_tunnel_token` and `make secrets deploy`. Without downtime, create a new version and swap it in:
 ```sh
 printf 'admin:%s' '<new password>' | docker secret create prefect_auth_v2 -
 docker service update --secret-rm prefect_auth --secret-add source=prefect_auth_v2,target=prefect_auth prefect_prefect-server
