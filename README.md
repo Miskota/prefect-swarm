@@ -108,6 +108,7 @@ alias pf="docker exec $W sh /opt/entrypoint.sh prefect"
 | Self-healing | `docker kill $(docker ps -q -f name=prefect_prefect-worker \| head -1)` then `docker service ps prefect_prefect-worker` | A new task replaces the killed one | Pass. A replacement task was healthy within seconds. |
 | Persistence | `docker service update --force prefect_db` | Old flow runs and artifacts are still in the UI | Pass. 7 completed runs and 7 artifacts still there. |
 | External | Open `https://prefect.miskota.net` on mobile data | Prefect login → UI | Pass. UI loads over HTTPS; API `401` without login, `200` with it. Grafana redirects to its own login. |
+| Network change | Move the host to another network (e.g. a phone hotspot), wait a minute, then `make ps` and open the public URL from another network | Swarm stays up, the tunnel reconnects by itself, the site works | Pass. Host IP changed, tunnel re-registered within ~15 s, flow run completed, URL reachable from a home desktop. |
 | Monitoring | Grafana → Dashboards → *Prefect Swarm* | CPU and memory per worker container, per service and for the host | Pass. Dashboard provisioned, all 6 panels return data, one series per worker container. |
 
 ## Known limitations
